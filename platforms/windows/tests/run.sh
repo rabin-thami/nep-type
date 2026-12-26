@@ -3,6 +3,8 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 clang++ -std=c++17 -Wall -Wextra -Werror -I"$root/installer" "$root/tests/setup_transaction_test.cpp" -o "${TMPDIR:-/tmp}/neptype-windows-setup-transaction-test"
 "${TMPDIR:-/tmp}/neptype-windows-setup-transaction-test"
+clang++ -std=c++17 -Wall -Wextra -Werror -I"$root/installer" "$root/tests/extra_keyboard_test.cpp" -o "${TMPDIR:-/tmp}/neptype-windows-extra-keyboard-test"
+"${TMPDIR:-/tmp}/neptype-windows-extra-keyboard-test"
 clang++ -std=c++17 -Wall -Wextra -Werror -I"$root/include" "$root/composition.cpp" "$root/candidate_adapter.cpp" "$root/tests/keyboard_session_test.cpp" -o "${TMPDIR:-/tmp}/neptype-keyboard-session-test" ${NEPTYPE_TEST_DL_FLAGS:-}
 if [ -n "${NEPTYPE_TEST_ENGINE:-}" ]; then
   "${TMPDIR:-/tmp}/neptype-keyboard-session-test" "$NEPTYPE_TEST_ENGINE"

@@ -2,6 +2,7 @@
 #include "profile_icon.h"
 #include "keyboard_payload.h"
 #include "setup_transaction.h"
+#include "extra_keyboard.h"
 #include <shlobj.h>
 #include <bcrypt.h>
 #include <aclapi.h>
@@ -370,7 +371,8 @@ std::wstring guid_text(const GUID& id) { wchar_t text[40]{}; require(StringFromG
 // Enabling the TSF profile alone does not put the keyboard in the account's
 // language list, so it would not appear in Windows+Space. InstallLayoutOrTip is
 // what Settings uses: it adds Nepali if missing and this keyboard under it.
-// Flags 0 keeps the user's default input method unchanged.
+// Flags 0 keeps the user's default input method unchanged. It also adds a plain Nepali
+// keyboard, which is removed again unless the person had one (extra_keyboard.h).
 void add_to_language_list() {
     wchar_t lang[8]{}; swprintf_s(lang,L"%04x",static_cast<unsigned>(language));
     const auto entry=std::wstring(lang)+L":"+guid_text(service_id)+guid_text(profile_id);
@@ -378,8 +380,10 @@ void add_to_language_list() {
     require(input!=nullptr,"Windows keyboard settings are unavailable");
     using Install=BOOL (WINAPI*)(LPCWSTR,DWORD);
     const auto install=reinterpret_cast<Install>(GetProcAddress(input,"InstallLayoutOrTip"));
+    SavedKeyboards before; const bool known=read_saved_keyboards(before);
     const bool added=install && install(entry.c_str(),0)!=FALSE;
     FreeLibrary(input);
+    if(added && known) remove_extra_keyboards(before);
     require(added,"Windows could not add NepType to this account's keyboards");
 }
 void enable_user(WindowsHost& host) {
