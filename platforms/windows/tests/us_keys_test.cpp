@@ -35,9 +35,15 @@ int main() {
 #ifdef _WIN32
     // The real layouts, without making either one active.
     const HKL us = LoadKeyboardLayoutW(L"00000409", KLF_NOTELLSHELL);
-    const HKL nepali = LoadKeyboardLayoutW(L"00000461", KLF_NOTELLSHELL);
     check(us && !types_devanagari(us), "us_layout_keeps_its_letters");
+    HKL loaded[64]{};
+    const int count = GetKeyboardLayoutList(64, loaded);
+    const HKL nepali = LoadKeyboardLayoutW(L"00000461", KLF_NOTELLSHELL);
     check(nepali && types_devanagari(nepali), "windows_nepali_layout_is_devanagari");
+    // Do not leave it behind in Windows+Space.
+    bool had_nepali = false;
+    for (int i = 0; i < count; ++i) had_nepali = had_nepali || loaded[i] == nepali;
+    if (nepali && !had_nepali) check(UnloadKeyboardLayout(nepali) != FALSE, "windows_nepali_layout_is_unloaded_again");
 #endif
     std::printf("us_keys: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

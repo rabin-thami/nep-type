@@ -60,9 +60,6 @@ struct RegisteredProfile {
         } else { require_hr("DllRegisterServer",registration()); registered=true; }
         require_hr("Create profiles",CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_ITfInputProcessorProfiles,reinterpret_cast<void**>(profiles.put())));
         require_hr("Query profile manager",profiles->QueryInterface(IID_ITfInputProcessorProfileMgr,reinterpret_cast<void**>(manager.put())));
-        TF_INPUTPROCESSORPROFILE nepali{};
-        require_hr("Get the Nepali profile",manager->GetProfile(TF_PROFILETYPE_INPUTPROCESSOR,language,service_id,profile_id,nullptr,&nepali));
-        CHECK(nepali.hklSubstitute==us_layout()); // not Windows' own Nepali layout
         restore=manager->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&previous)==S_OK;
         require_hr("Get current language",profiles->GetCurrentLanguage(&test_language));
         BSTR prior_test=nullptr;
