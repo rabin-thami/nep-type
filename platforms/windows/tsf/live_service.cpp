@@ -8,6 +8,7 @@
 #include "input_mode.h"
 #include "nepali_digits.h"
 #include "learned_store.h"
+#include "us_keys.h"
 #include <array>
 #include <atomic>
 #include <functional>
@@ -150,9 +151,13 @@ Key translate(WPARAM key, LPARAM flags) {
     value.alt = (state[VK_MENU] & 0x80) != 0;
     value.windows = (state[VK_LWIN] & 0x80) || (state[VK_RWIN] & 0x80);
     if (!value.shortcut()) {
+        const HKL layout = GetKeyboardLayout(0);
+        // On Windows' own Nepali layout the keys give ब for A: read them as a US keyboard's.
+        if (types_devanagari(layout)) value.text = us_key(static_cast<unsigned>(key), value.shift, (state[VK_CAPITAL] & 1) != 0);
+        if (value.text) return value;
         wchar_t out[8]{};
         // Flag 4 leaves the dead-key state untouched (Windows 10 1607+).
-        int n = ToUnicodeEx(static_cast<UINT>(key), static_cast<UINT>((flags >> 16) & 0xff), state, out, 8, 4, GetKeyboardLayout(0));
+        int n = ToUnicodeEx(static_cast<UINT>(key), static_cast<UINT>((flags >> 16) & 0xff), state, out, 8, 4, layout);
         if (n == 1 && out[0] >= 33 && out[0] <= 126) value.text = static_cast<char16_t>(out[0]);
     }
     return value;

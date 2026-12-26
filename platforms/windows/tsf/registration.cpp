@@ -155,6 +155,11 @@ extern "C" HRESULT __stdcall DllRegisterServer() {
             check(updated);
         }
         if(!category_exists(categories.get())) { check(categories->RegisterCategory(service_id,GUID_TFCAT_TIP_KEYBOARD,service_id)); added_category=true; }
+        // Run on the US layout, not Windows' own Nepali one, whose A key gives ब. This covers what
+        // NepType leaves to Windows too: English mode and password fields. An existing profile gets
+        // it on upgrade. Without it NepType still reads its own keys as US ones (us_keys.h), so a
+        // failure here does not stop setup.
+        profiles->SubstituteKeyboardLayout(service_id,language,profile_id,us_layout());
         // Keep existing profiles and every user's enabled state. During an
         // upgrade the old COM path remains until all metadata is ready. Old
         // version folders are retained for modules that apps still have loaded.

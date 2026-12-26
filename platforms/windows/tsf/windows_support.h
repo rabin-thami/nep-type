@@ -23,6 +23,8 @@ namespace neptype::tsf {
 inline constexpr GUID service_id{0xb6a68f96,0x5819,0x4b7f,{0x85,0x69,0xa1,0x15,0x90,0xd1,0x20,0x01}};
 inline constexpr GUID profile_id{0xb6a68f96,0x5819,0x4b7f,{0x85,0x69,0xa1,0x15,0x90,0xd1,0x20,0x02}};
 inline constexpr LANGID language = MAKELANGID(LANG_NEPALI, SUBLANG_DEFAULT);
+// The US layout, which NepType's keys are read on.
+inline HKL us_layout() { return reinterpret_cast<HKL>(static_cast<ULONG_PTR>(0x04090409)); }
 inline HMODULE module = nullptr;
 template<class T> class ComPtr {
     T* value_ = nullptr;
