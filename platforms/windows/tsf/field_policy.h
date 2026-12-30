@@ -4,11 +4,21 @@
 #include <oleauto.h>
 
 namespace neptype::tsf {
-// Every field takes Nepali except these: secrets, addresses, numbers and formats a program reads.
+// What the service must know of a field besides whether it takes Nepali.
+struct Field {
+    bool is_private = false;  // the app asks that nothing typed is kept, as an incognito window does
+    bool is_address = false;  // a browser's address bar: a site address stays as typed
+    bool is_password = false;
+};
+inline bool password_scope(InputScope scope) {
+    return scope == IS_PASSWORD || scope == IS_NUMERIC_PASSWORD || scope == IS_NUMERIC_PIN ||
+        scope == IS_ALPHANUMERIC_PIN || scope == IS_ALPHANUMERIC_PIN_SET;
+}
+// Every field takes Nepali except these: secrets, numbers and formats a program reads.
 inline bool prose_scope(InputScope scope) {
+    if (password_scope(scope)) return false;
     switch (scope) {
-    case IS_PASSWORD: case IS_NUMERIC_PASSWORD: case IS_NUMERIC_PIN: case IS_ALPHANUMERIC_PIN: case IS_ALPHANUMERIC_PIN_SET:
-    case IS_LOGINNAME: case IS_URL: case IS_FILE_FULLFILEPATH:
+    case IS_LOGINNAME: case IS_FILE_FULLFILEPATH:
     case IS_EMAIL_USERNAME: case IS_EMAIL_SMTPEMAILADDRESS: case IS_EMAILNAME_OR_ADDRESS:
     case IS_TELEPHONE_FULLTELEPHONENUMBER: case IS_TELEPHONE_COUNTRYCODE: case IS_TELEPHONE_AREACODE: case IS_TELEPHONE_LOCALNUMBER:
     case IS_DIGITS: case IS_NUMBER: case IS_NUMBER_FULLWIDTH: case IS_ADDRESS_POSTALCODE:
@@ -31,9 +41,9 @@ inline bool disabled_compartment(ITfContext* context, REFGUID id) {
     VariantClear(&value); return disabled;
 }
 // Called only inside the host edit session. No secure text is read or ranked.
-// `is_private`: the app asks that nothing typed is kept, as an incognito window does.
-inline bool allows_conversion(ITfContext* context, TfEditCookie cookie, bool* is_private = nullptr) {
-    if (is_private) *is_private = false;
+inline bool allows_conversion(ITfContext* context, TfEditCookie cookie, Field* field = nullptr) {
+    Field unused; if (!field) field = &unused;
+    *field = {};
     TF_STATUS status{};
     if (FAILED(context->GetStatus(&status)) || (status.dwDynamicFlags & TF_SD_READONLY) ||
         disabled_compartment(context, GUID_COMPARTMENT_KEYBOARD_DISABLED) ||
@@ -42,7 +52,7 @@ inline bool allows_conversion(ITfContext* context, TfEditCookie cookie, bool* is
     if (GetGUIThreadInfo(GetCurrentThreadId(), &gui) && gui.hwndFocus) {
         const auto style = GetWindowLongPtrW(gui.hwndFocus, GWL_STYLE);
         wchar_t name[64]{}; GetClassNameW(gui.hwndFocus, name, 64);
-        if ((_wcsicmp(name,L"Edit") == 0 || wcsstr(name,L"RichEdit") || wcsstr(name,L"RICHEDIT")) && (style & ES_PASSWORD)) return false;
+        if ((_wcsicmp(name,L"Edit") == 0 || wcsstr(name,L"RichEdit") || wcsstr(name,L"RICHEDIT")) && (style & ES_PASSWORD)) { field->is_password = true; return false; }
         // Console input has no dependable TSF text-store/undo contract.
         if (wcsstr(name,L"Console") || wcsstr(name,L"CASCADIA")) return false;
     }
@@ -54,7 +64,7 @@ inline bool allows_conversion(ITfContext* context, TfEditCookie cookie, bool* is
     const auto described = context->GetAppProperty(GUID_PROP_INPUTSCOPE, property.put());
     if (described == E_FAIL) {
         // Windows' own text host (TextInputHost) cannot say what its field is: type, but keep nothing.
-        if (is_private) *is_private = true;
+        field->is_private = true;
         return true;
     }
     if (FAILED(described) || !property) return false;
@@ -70,7 +80,9 @@ inline bool allows_conversion(ITfContext* context, TfEditCookie cookie, bool* is
             if (FAILED(scope->GetInputScopes(&scopes, &n))) allowed = false;
             else for (UINT i = 0; i < n; ++i) {
                 if (!prose_scope(scopes[i])) allowed = false;
-                if (is_private && scopes[i] == IS_PRIVATE) *is_private = true;
+                if (scopes[i] == IS_PRIVATE) field->is_private = true;
+                if (scopes[i] == IS_URL) field->is_address = true;
+                if (password_scope(scopes[i])) field->is_password = true;
             }
             CoTaskMemFree(scopes);
         }

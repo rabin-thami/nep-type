@@ -260,8 +260,8 @@ static int run(int argc,wchar_t** argv) {
     CHECK(SUCCEEDED(thread->QueryInterface(IID_ITfClientId,reinterpret_cast<void**>(client_ids.put()))));
     TfClientId service_client=TF_CLIENTID_NULL;
     CHECK(SUCCEEDED(client_ids->GetClientId(service_id,&service_client))); CHECK(service_client!=TF_CLIENTID_NULL);
-    for (const auto scope : {IS_DEFAULT,IS_TEXT,IS_SEARCH,IS_SEARCH_INCREMENTAL,IS_CHAT_WITHOUT_EMOJI,IS_PRIVATE,IS_PHRASELIST}) CHECK(prose_scope(scope));
-    for (const auto scope : {IS_PASSWORD,IS_URL,IS_EMAIL_SMTPEMAILADDRESS,IS_NUMBER,IS_TELEPHONE_FULLTELEPHONENUMBER,IS_NUMERIC_PIN}) CHECK(!prose_scope(scope));
+    for (const auto scope : {IS_DEFAULT,IS_TEXT,IS_SEARCH,IS_SEARCH_INCREMENTAL,IS_CHAT_WITHOUT_EMOJI,IS_PRIVATE,IS_URL,IS_PHRASELIST}) CHECK(prose_scope(scope));
+    for (const auto scope : {IS_PASSWORD,IS_EMAIL_SMTPEMAILADDRESS,IS_NUMBER,IS_TELEPHONE_FULLTELEPHONENUMBER,IS_NUMERIC_PIN}) CHECK(!prose_scope(scope));
     auto key=[&](UINT vk, bool control=false, bool shift=false, bool alt=false) {
         BYTE saved[256]{}, state[256]{}; GetKeyboardState(saved);
         state[VK_CONTROL] = control ? 0x80 : 0; state[VK_SHIFT] = shift ? 0x80 : 0; state[VK_MENU] = alt ? 0x80 : 0;
@@ -464,9 +464,14 @@ static int run(int argc,wchar_t** argv) {
     CHECK(!key(VK_LEFT)); CHECK(store.text==unchanged);
     store.set_readonly(true); CHECK(!key('X')); CHECK(store.text==unchanged); store.set_readonly(false);
     store.deny=true; CHECK(!key('X')); CHECK(store.text==unchanged); store.deny=false;
-    for(const auto scope : {IS_PASSWORD,IS_URL,IS_EMAIL_SMTPEMAILADDRESS,IS_NUMBER,IS_NUMERIC_PIN}) {
+    for(const auto scope : {IS_PASSWORD,IS_EMAIL_SMTPEMAILADDRESS,IS_NUMBER,IS_NUMERIC_PIN}) {
         store.set_scope(scope); CHECK(!key('X')); CHECK(store.text==unchanged);
     }
+    // An address bar: a word converts, a site address stays as typed.
+    store.set_scope(IS_URL);
+    store.replace(L"",0); for(const UINT vk : {'G','H','A','R'}) CHECK(key(vk)); CHECK(key(VK_SPACE)); CHECK(store.text==L"घर ");
+    store.replace(L"",0); for(const UINT vk : {'G','H','A','R'}) CHECK(key(vk)); CHECK(!key(VK_OEM_PERIOD)); CHECK(store.text==L"ghar"); CHECK(!key('C')); CHECK(store.text==L"ghar");
+    CHECK(!key(VK_SPACE)); store.replace(L"ghar.com/",9); CHECK(!key('X')); CHECK(!key(VK_SPACE)); store.replace(unchanged,static_cast<LONG>(unchanged.size()));
     store.set_scope(IS_DEFAULT);
     // Ctrl+Shift+Space turns English on and off; Ctrl+Shift+Alt+Space swaps the Nepali modes.
     CHECK(key(VK_SPACE,true,true)); // Nepali + EN -> English

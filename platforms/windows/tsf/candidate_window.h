@@ -153,11 +153,11 @@ public:
     // A one-line note by the caret naming the new mode after Ctrl+Shift+Space. It hides
     // itself after 2 seconds, or with the next key. Its text is read by Narrator as a
     // live region (EVENT_OBJECT_LIVEREGIONCHANGED needs no focus).
-    void show_mode(ITfContext* context, TfEditCookie cookie, int mode) {
+    void show_mode(ITfContext* context, TfEditCookie cookie, int mode) { show_notice(context, cookie, mode_notice(mode)); }
+    void show_notice(ITfContext* context, TfEditCookie cookie, const std::wstring& text) {
         hide();
         RECT caret{};
         if (caret_rect(context, cookie, caret) != CaretResult::Ok) return;
-        const std::wstring text = mode_notice(mode);
         const int width = 320, height = 26;
         const auto monitor = MonitorFromRect(&caret, MONITOR_DEFAULTTONEAREST);
         MONITORINFO info{}; info.cbSize = sizeof(info); GetMonitorInfoW(monitor, &info);

@@ -103,6 +103,7 @@ struct State {
     };
     std::optional<VoiceChoice> voice_choice;
     std::optional<StopChoice> stop; // । and . are on screen for the full stop just written
+    bool password = false; // a password field, and its note was shown
     bool text_follows = false; // more text on the line after the word being typed or joined
     // The number being typed stays 0-9: it follows letters (covid|19) or sits inside `code`.
     bool literal_number = false;
@@ -330,7 +331,8 @@ public:
         // A dictation takes every key; most go on to the app from OnKeyDown.
         const bool spoken = voice_keys(context, value) || (found != states_.end() && found->second->voice_choice) || (value.voice() && voice_offered());
         // A note of voice typing goes away with the next key, also one that is not taken.
-        if (!value.repeat && window_.showing_mode() && !spoken && !value.mode()) window_.hide();
+        if (!value.repeat && window_.showing_mode() && !spoken && !value.mode() &&
+            !(found != states_.end() && found->second->password)) window_.hide();
         // The first key after a word the app refused lets go of it, a Space too; the app still gets it.
         const bool resumes = found != states_.end() && found->second->disabled && resumes_after_failure(value.text);
         *eaten = spoken || value.mode() || (mode_ != 1 && value.text) || composing || tail || stop || automatic || resumes;
@@ -421,11 +423,17 @@ private:
         }
         if (state->voice_choice) { state->voice_choice.reset(); window_.hide(); }
         if (state->terminated) { state->reset(); window_.hide(); }
-        bool is_private = false;
-        // Private fields take typing, but not a dictation.
-        if (!allows_conversion(context, cookie, &is_private) || (voice && is_private)) {
-            state->host.finish(cookie); state->reset(); window_.hide(); return S_OK;
+        Field field;
+        // Private fields and address bars take typing, but not a dictation.
+        if (!allows_conversion(context, cookie, &field) || (voice && (field.is_private || field.is_address))) {
+            state->host.finish(cookie); state->reset();
+            // The note stays its 2 seconds: the next letter of the password does not close it.
+            if (!field.is_password) window_.hide();
+            else if (!state->password) window_.show_notice(context, cookie, password_notice);
+            state->password = field.is_password;
+            return S_OK;
         }
+        state->password = false;
         if (state->host.active() && !state->host.can_edit(cookie)) {
             // Selection/cursor/undo changed outside this composition.
             // Preserve the text in place; never follow a moved range.
@@ -487,6 +495,13 @@ private:
         Intent intent;
         bool forward = false;
         const bool letter = (value.text >= u'a' && value.text <= u'z') || (value.text >= u'A' && value.text <= u'Z');
+        // In an address bar a mark or a digit next to a word makes it an address (ekantipur.com):
+        // it stays as typed, up to the next space.
+        if (field.is_address && value.text && value.text != u' ' && !value.shortcut() &&
+            (composing ? !letter : letter && in_address(*state, cookie))) {
+            if (!state->host.finish(cookie)) state->disabled = true;
+            state->reset(); window_.hide(); state->literal_tail = true; return S_OK;
+        }
         const auto tail = composition.tail();
         const auto roman = composition.original();
         if (composing && state->lookup) {
@@ -614,7 +629,7 @@ private:
         consumed = !forward;
         if (intent.kind == Kind::Commit && !joined) {
             remember(roman, chosen);
-            if (written && !continued && !is_private) learn(roman, chosen, *written != usual);
+            if (written && !continued && !field.is_private) learn(roman, chosen, *written != usual);
         }
         if (intent.kind == Kind::Commit || state->adapter.composition().original().empty()) {
             state->host.finish(cookie); state->reset(); window_.hide();
@@ -854,9 +869,9 @@ private:
     }
     // Every check comes before the text is touched.
     bool write_phrase(const std::shared_ptr<State>& state, TfEditCookie cookie, const voice::ClientState::Phrase& phrase) {
-        bool is_private = false;
+        Field field;
         if (voice::ClientState::too_late(phrase, voice_now()) || state->retired || state->disabled || state->host.active() ||
-            !voice_focused() || !allows_conversion(state->context.get(), cookie, &is_private) || is_private || !at_voice_caret(cookie)) return false;
+            !voice_focused() || !allows_conversion(state->context.get(), cookie, &field) || field.is_private || field.is_address || !at_voice_caret(cookie)) return false;
         std::u16string before, after; std::size_t selected = 0;
         if (!state->host.beside(cookie, before, after, selected) || selected > OwnedRange::kLongest) return false;
         const int mode = voice_.mode();
@@ -1118,6 +1133,13 @@ private:
             FAILED(state->source->AdviseSink(IID_ITfTextEditSink, static_cast<ITfTextEditSink*>(this), &state->edit_sink_cookie)))
             throw std::runtime_error("Context edit notification unavailable");
         states_.emplace(context, state); return state;
+    }
+    // The text before the caret, back to the last space, has a mark or a digit in it.
+    static bool in_address(State& state, TfEditCookie cookie) {
+        std::u16string before, after; std::size_t selected = 0;
+        if (!state.host.beside(cookie, before, after, selected)) return false;
+        const auto space = before.find_last_of(u" \u00a0");
+        return before.find_first_of(u".:/?&=#%@-_~0123456789", space == std::u16string::npos ? 0 : space) != std::u16string::npos;
     }
     // The word at the caret, when the host shares its text. Reads only; nothing
     // read here is stored or sent.

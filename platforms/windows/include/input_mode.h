@@ -56,6 +56,9 @@ inline std::wstring mode_notice(int mode) {
                                                           : std::wstring(kEnglishShortcut) + L": English");
 }
 
+// In a password field. It says why nothing changes to Nepali there.
+inline constexpr wchar_t password_notice[] = L"Password field: NepType is off here";
+
 // The app's name for the per-app memory: the program file name, lowercased, without folders.
 inline std::wstring app_name(const std::wstring& path) {
     const auto slash = path.find_last_of(L"\\/");
