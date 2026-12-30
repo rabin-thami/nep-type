@@ -421,7 +421,9 @@ private:
         }
         if (state->voice_choice) { state->voice_choice.reset(); window_.hide(); }
         if (state->terminated) { state->reset(); window_.hide(); }
-        if (!allows_conversion(context, cookie)) {
+        bool is_private = false;
+        // Private fields take typing, but not a dictation.
+        if (!allows_conversion(context, cookie, &is_private) || (voice && is_private)) {
             state->host.finish(cookie); state->reset(); window_.hide(); return S_OK;
         }
         if (state->host.active() && !state->host.can_edit(cookie)) {
@@ -612,7 +614,7 @@ private:
         consumed = !forward;
         if (intent.kind == Kind::Commit && !joined) {
             remember(roman, chosen);
-            if (written && !continued) learn(roman, chosen, *written != usual);
+            if (written && !continued && !is_private) learn(roman, chosen, *written != usual);
         }
         if (intent.kind == Kind::Commit || state->adapter.composition().original().empty()) {
             state->host.finish(cookie); state->reset(); window_.hide();
@@ -852,8 +854,9 @@ private:
     }
     // Every check comes before the text is touched.
     bool write_phrase(const std::shared_ptr<State>& state, TfEditCookie cookie, const voice::ClientState::Phrase& phrase) {
+        bool is_private = false;
         if (voice::ClientState::too_late(phrase, voice_now()) || state->retired || state->disabled || state->host.active() ||
-            !voice_focused() || !allows_conversion(state->context.get(), cookie) || !at_voice_caret(cookie)) return false;
+            !voice_focused() || !allows_conversion(state->context.get(), cookie, &is_private) || is_private || !at_voice_caret(cookie)) return false;
         std::u16string before, after; std::size_t selected = 0;
         if (!state->host.beside(cookie, before, after, selected) || selected > OwnedRange::kLongest) return false;
         const int mode = voice_.mode();
@@ -1203,7 +1206,7 @@ private:
     }
     // Counts the word written for `roman` in the engine's learning: `chosen` when the person
     // picked it, not when Space wrote the first suggestion. No word is composed in a password
-    // or other protected field, so none is ever counted from one.
+    // or other protected field, and the caller counts none in a private one.
     void learn(const std::u16string& roman, std::u16string word, bool chosen) {
         if (!learned_ || !engine_ || mode_ == kEnglish) return;
         if (!word.empty() && word.back() == u' ') word.pop_back();
