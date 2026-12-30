@@ -137,6 +137,12 @@ struct Key {
     int choice() const { return control && !shift && !alt && !windows && virtual_key >= '1' && virtual_key <= '9' ? static_cast<int>(virtual_key - '1') : -1; }
     bool shortcut() const { return control || alt || windows; }
 };
+// In apps that leave keys to Windows (Rich Edit), a Ctrl+Alt key comes only when asked for (PreserveKey).
+struct AltShortcut { GUID id; TF_PRESERVEDKEY key; };
+constexpr AltShortcut alt_shortcuts[] = {
+    {{0x3f0c6d52,0x8b1e,0x4a57,{0x9d,0x24,0x6e,0x71,0xc3,0x58,0xa0,0x01}}, {VK_SPACE, TF_MOD_CONTROL | TF_MOD_SHIFT | TF_MOD_ALT}},
+    {{0x3f0c6d52,0x8b1e,0x4a57,{0x9d,0x24,0x6e,0x71,0xc3,0x58,0xa0,0x02}}, {'M', TF_MOD_CONTROL | TF_MOD_SHIFT | TF_MOD_ALT}},
+};
 bool modifier_key(WPARAM key) {
     return key == VK_SHIFT || key == VK_LSHIFT || key == VK_RSHIFT ||
         key == VK_CONTROL || key == VK_LCONTROL || key == VK_RCONTROL ||
@@ -244,6 +250,7 @@ public:
             hr = keys_->AdviseKeyEventSink(client, static_cast<ITfKeyEventSink*>(this), TRUE);
             activation_trace("advise-keys",hr,client);
             if (FAILED(hr)) { source_->UnadviseSink(sink_cookie_); sink_cookie_ = TF_INVALID_COOKIE; source_.reset(); keys_.reset(); learned_.reset(); engine_.reset(); return hr; }
+            for (const auto& shortcut : alt_shortcuts) keys_->PreserveKey(client, shortcut.id, &shortcut.key, L"NepType", 7);
             thread_ = ComPtr<ITfThreadMgr>(thread); client_ = client; active_ = true;
             window_.attach(thread);
             // English if it was left on in this app (while it runs, or saved when the person asked);
@@ -266,6 +273,7 @@ public:
         close_lookups();
         if (!states_.empty()) return E_FAIL;
         if (keys_) {
+            for (const auto& shortcut : alt_shortcuts) keys_->UnpreserveKey(shortcut.id, &shortcut.key);
             const auto hr = keys_->UnadviseKeyEventSink(client_);
             if (FAILED(hr)) return hr;
             keys_.reset();
@@ -400,14 +408,29 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnTestKeyUp(ITfContext*, WPARAM key, LPARAM, BOOL* eaten) override {
-        if (!eaten) return E_POINTER; *eaten = key < eaten_.size() && eaten_[key]; return S_OK;
+        if (!eaten) return E_POINTER; *eaten = key < eaten_.size() && eaten_[key];
+        if (modifier_key(key)) alt_pressed_ = 0;
+        return S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnKeyUp(ITfContext*, WPARAM key, LPARAM, BOOL* eaten) override {
         if (!eaten) return E_POINTER; *eaten = key < eaten_.size() && eaten_[key];
-        if (key < eaten_.size()) eaten_[key] = false; return S_OK;
+        if (key < eaten_.size()) eaten_[key] = false;
+        if (modifier_key(key)) alt_pressed_ = 0;
+        return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE OnPreservedKey(ITfContext*, REFGUID, BOOL* eaten) override {
-        if (!eaten) return E_POINTER; *eaten = FALSE; return S_OK;
+    HRESULT STDMETHODCALLTYPE OnPreservedKey(ITfContext* context, REFGUID id, BOOL* eaten) override {
+        if (!eaten) return E_POINTER; *eaten = FALSE;
+        for (const auto& shortcut : alt_shortcuts)
+            if (shortcut.id == id) {
+                const auto key = shortcut.key.uVKey;
+                // Windows repeats it while it is held, at most a second apart, and tells only when
+                // Ctrl, Shift or Alt goes up.
+                const auto now = GetTickCount64();
+                const auto result = OnKeyDown(context, key, now - alt_pressed_ < 1100 ? 1LL << 30 : 0, eaten);
+                alt_pressed_ = now; eaten_[key] = false;
+                return result;
+            }
+        return S_OK;
     }
 private:
     // What a key does, inside an edit the app granted. `voice`: it is the shortcut that starts a
@@ -1294,7 +1317,7 @@ private:
             state->retired = true; state->lookup.reset(); state->answered = 0; cleanup(state);
             if (unadvise(state)) item = states_.erase(item); else ++item;
         }
-        eaten_.fill(false);
+        eaten_.fill(false); alt_pressed_ = 0;
     }
     bool unadvise(const std::shared_ptr<State>& state) {
         if (state->source && state->edit_sink_cookie != TF_INVALID_COOKIE) {
@@ -1322,6 +1345,7 @@ private:
     bool nepali_digits_ = false;
     std::map<ITfContext*, std::shared_ptr<State>> states_;
     std::array<bool, 256> eaten_{};
+    ULONGLONG alt_pressed_ = 0; // when one of alt_shortcuts last came; 0 once it is up
     // Roman typed for words in this app. Memory only, never stored.
     std::map<std::u16string, std::u16string> typed_roman_;
     CandidateWindow window_;

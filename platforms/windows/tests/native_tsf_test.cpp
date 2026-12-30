@@ -478,7 +478,7 @@ static int run(int argc,wchar_t** argv) {
     store.set_scope(IS_URL);
     store.replace(L"",0); for(const UINT vk : {'G','H','A','R'}) CHECK(key(vk)); CHECK(key(VK_SPACE)); CHECK(store.text==L"घर ");
     store.replace(L"",0); for(const UINT vk : {'G','H','A','R'}) CHECK(key(vk)); CHECK(!key(VK_OEM_PERIOD)); CHECK(store.text==L"ghar"); CHECK(!key('C')); CHECK(store.text==L"ghar");
-    CHECK(!key(VK_SPACE)); store.replace(L"ghar.com/",9); CHECK(!key('X')); CHECK(!key(VK_SPACE)); store.replace(unchanged,static_cast<LONG>(unchanged.size()));
+    CHECK(!key(VK_SPACE)); store.replace(L"ghar.com/",9); CHECK(!key('X')); CHECK(!key(VK_SPACE)); store.replace(unchanged.c_str(),static_cast<LONG>(unchanged.size()));
     store.set_scope(IS_DEFAULT);
     // Ctrl+Shift+Space turns English on and off; Ctrl+Shift+Alt+Space swaps the Nepali modes.
     CHECK(key(VK_SPACE,true,true)); // Nepali + EN -> English
@@ -488,6 +488,24 @@ static int run(int argc,wchar_t** argv) {
     CHECK(key(VK_SPACE,true,true)); // All Nepali -> English
     CHECK(!key('X') && store.text==unchanged);
     CHECK(key(VK_SPACE,true,true,true)); // English -> the other Nepali mode: Nepali + EN (saved again)
+    // Apps that leave keys to Windows (Rich Edit) give Ctrl+Alt keys only as preserved keys.
+    auto alt_space=[&] {
+        const TF_PRESERVEDKEY wanted{VK_SPACE,TF_MOD_CONTROL|TF_MOD_SHIFT|TF_MOD_ALT};
+        GUID id{}; CHECK(keys->GetPreservedKey(context.get(),&wanted,&id)==S_OK);
+        BYTE saved[256]{}, state[256]{}; GetKeyboardState(saved);
+        state[VK_CONTROL]=state[VK_SHIFT]=state[VK_MENU]=0x80; SetKeyboardState(state);
+        BOOL eaten=FALSE; CHECK(SUCCEEDED(keys->SimulatePreservedKey(context.get(),id,&eaten)));
+        SetKeyboardState(saved);
+        return eaten!=FALSE;
+    };
+    auto mode_now=[] {
+        DWORD value=99,size=sizeof(value);
+        RegGetValueW(HKEY_CURRENT_USER,L"Software\\NepType\\Keyboard",L"NepaliMode",RRF_RT_REG_DWORD,nullptr,&value,&size);
+        return value;
+    };
+    CHECK(alt_space() && mode_now()==2);
+    CHECK(alt_space() && mode_now()==2); // held down: Windows repeats it, the mode stays
+    Sleep(1200); CHECK(alt_space() && mode_now()==0); // a new press: a held key comes again sooner
     // Focus moving away and back re-reads the mode, as when another window of the app
     // (another UI thread) or another app changed it meanwhile.
     ComPtr<ITfDocumentMgr> other_document; CHECK(SUCCEEDED(thread->CreateDocumentMgr(other_document.put())));
