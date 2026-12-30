@@ -244,6 +244,7 @@ public:
             activation_trace("advise-keys",hr,client);
             if (FAILED(hr)) { source_->UnadviseSink(sink_cookie_); sink_cookie_ = TF_INVALID_COOKIE; source_.reset(); keys_.reset(); learned_.reset(); engine_.reset(); return hr; }
             thread_ = ComPtr<ITfThreadMgr>(thread); client_ = client; active_ = true;
+            window_.attach(thread);
             // English if it was left on in this app (while it runs, or saved when the person asked);
             // otherwise the Nepali mode chosen for every app.
             if (!app_english && remember_apps() && load_english_apps().english(this_app_digest())) app_english = true;
@@ -257,7 +258,7 @@ public:
         } catch (...) { activation_trace("exception",E_FAIL,client); learned_.reset(); engine_.reset(); return E_FAIL; }
     }
     HRESULT STDMETHODCALLTYPE Deactivate() override {
-        active_ = false; window_.hide();
+        active_ = false; window_.hide(); window_.attach(nullptr);
         end_voice();
         leave();
         // The worker thread ends here, before the engine it reads and before this DLL can unload.

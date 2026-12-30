@@ -196,6 +196,28 @@ struct Probe final : ITfEditSession {
         return S_OK;
     }
 };
+// An app that draws the suggestions itself, as Windows Search does.
+struct DrawsItself final : ITfUIElementSink {
+    ITfUIElementMgr* manager; std::vector<std::wstring> rows; UINT selected=99; bool open=false; DWORD id=0;
+    explicit DrawsItself(ITfUIElementMgr* value):manager(value) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void** out) override {
+        if (!out) return E_POINTER; *out=nullptr;
+        if (iid!=IID_IUnknown && iid!=IID_ITfUIElementSink) return E_NOINTERFACE;
+        *out=static_cast<ITfUIElementSink*>(this); return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE BeginUIElement(DWORD value,BOOL* show) override { id=value; open=true; *show=FALSE; read(); return S_OK; }
+    HRESULT STDMETHODCALLTYPE UpdateUIElement(DWORD value) override { if(open && value==id) read(); return S_OK; }
+    HRESULT STDMETHODCALLTYPE EndUIElement(DWORD value) override { if(value==id) { open=false; rows.clear(); } return S_OK; }
+    void read() {
+        ComPtr<ITfUIElement> element; ComPtr<ITfCandidateListUIElement> list;
+        if(FAILED(manager->GetUIElement(id,element.put())) || !element ||
+           FAILED(element->QueryInterface(IID_ITfCandidateListUIElement,reinterpret_cast<void**>(list.put())))) return;
+        UINT count=0; list->GetCount(&count); list->GetSelection(&selected); rows.clear();
+        for(UINT i=0;i<count;++i) { BSTR row=nullptr; if(SUCCEEDED(list->GetString(i,&row))) rows.emplace_back(row); SysFreeString(row); }
+    }
+};
 static int run(int argc,wchar_t** argv) {
     CHECK(argc>=2 && argc<=4);
     const auto actions=std::getenv("GITHUB_ACTIONS"), environment=std::getenv("RUNNER_ENVIRONMENT");
@@ -346,6 +368,23 @@ static int run(int argc,wchar_t** argv) {
     }
     CHECK(key(VK_ESCAPE)); CHECK(store.text==L"ghar" && !choices_window());
     pump(); CHECK(!choices_window()); // a late answer does not bring it back
+    {
+        // Windows Search shows the suggestions itself: it gets the words, and no box opens.
+        ComPtr<ITfUIElementMgr> elements; ComPtr<ITfSource> source; DWORD advised=TF_INVALID_COOKIE;
+        require_hr("Query UI element manager",thread->QueryInterface(IID_ITfUIElementMgr,reinterpret_cast<void**>(elements.put())));
+        require_hr("Query UI element source",elements->QueryInterface(IID_ITfSource,reinterpret_cast<void**>(source.put())));
+        DrawsItself app(elements.get());
+        require_hr("Advise UI element sink",source->AdviseSink(IID_ITfUIElementSink,&app,&advised));
+        store.replace(L"",0);
+        for (auto vk : {'G','H','A','R'}) CHECK(key(vk));
+        const auto has_word=[&] { return std::find(app.rows.begin(),app.rows.end(),L"घर")!=app.rows.end(); };
+        for(const auto until=GetTickCount64()+5000; !has_word() && GetTickCount64()<until; Sleep(5)) pump();
+        CHECK(has_word() && app.selected<app.rows.size() && !choices_window());
+        const auto first=app.selected;
+        CHECK(key(VK_DOWN)); CHECK(app.selected!=first && !choices_window());
+        CHECK(key(VK_ESCAPE)); CHECK(!app.open && store.text==L"ghar");
+        require_hr("Unadvise UI element sink",source->UnadviseSink(advised));
+    }
     // Space with no pause still writes the whole word, never an earlier part of it.
     store.replace(L"",0);
     for (auto vk : {'G','H','A','R'}) CHECK(key(vk));

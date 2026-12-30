@@ -3,6 +3,7 @@
 #include "candidate_accessibility.h"
 #include "candidate_help.h"
 #include "candidate_rows.h"
+#include "candidate_ui.h"
 #include "input_mode.h"
 #include <gdiplus.h>
 #include <algorithm>
@@ -20,7 +21,13 @@ namespace neptype::tsf {
 class CandidateWindow {
 public:
     ~CandidateWindow() { hide(); }
+    // The thread whose apps may draw the suggestions themselves; null when the keyboard stops.
+    void attach(ITfThreadMgr* thread) {
+        end_ui(); ui_manager_.reset();
+        if (thread) thread->QueryInterface(IID_ITfUIElementMgr, reinterpret_cast<void**>(ui_manager_.put()));
+    }
     void hide() {
+        end_ui();
         if (ime_visible_ && window_) NotifyWinEvent(EVENT_OBJECT_IME_HIDE, window_, OBJID_CLIENT, CHILDID_SELF);
         ime_visible_ = false;
         hide_windows();
@@ -31,6 +38,7 @@ public:
               bool stop = false, bool navigation = false) {
         if (choices.empty()) { hide(); return; }
         arrange(choices, selected);
+        if (!draws_box(context)) { hide_windows(); return; }
         const std::wstring more = candidate_more_line(rows_, expanded_);
         RECT caret{};
         const auto placement = caret_rect(context, cookie, caret);
@@ -223,6 +231,28 @@ private:
     static constexpr UINT_PTR kHintTimerId = 1;
     static constexpr int kHintTimeoutMs = 8000;
     static constexpr int kInfoButtonSide = 28;
+
+    // Tells Windows what the suggestions are. False when the app shows them, so there is no box.
+    bool draws_box(ITfContext* context) {
+        if (!ui_manager_) return true;
+        std::vector<std::wstring> rows;
+        for (std::size_t row = 0; row < rows_.count; ++row) rows.push_back(wide(shown_[rows_.first + row]));
+        const bool starts = !ui_;
+        if (starts) ui_ = ComPtr<CandidateUi>(new CandidateUi());
+        ui_->update(context, std::move(rows), selected_index_ - rows_.first);
+        if (!starts) ui_manager_->UpdateUIElement(ui_id_);
+        else {
+            BOOL show = TRUE;
+            if (FAILED(ui_manager_->BeginUIElement(ui_.get(), &show, &ui_id_))) { ui_.reset(); return true; }
+            ui_->Show(show);
+        }
+        return ui_->shown();
+    }
+    void end_ui() {
+        if (!ui_) return;
+        const auto ending = ui_; ui_.reset();
+        if (ui_manager_) ui_manager_->EndUIElement(ui_id_);
+    }
 
     enum class CaretResult { Ok, Clipped, NoLayout, Unavailable };
     static void CALLBACK hide_note(HWND note, UINT, UINT_PTR id, DWORD) { KillTimer(note, id); ShowWindow(note, SW_HIDE); }
@@ -1101,6 +1131,9 @@ private:
         return DefWindowProcW(hwnd, message, first, second);
     }
 
+    ComPtr<ITfUIElementMgr> ui_manager_;
+    ComPtr<CandidateUi> ui_;
+    DWORD ui_id_ = 0;
     HWND window_ = nullptr;
     HWND button_ = nullptr;
     HWND panel_ = nullptr;

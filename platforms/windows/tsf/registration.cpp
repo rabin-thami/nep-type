@@ -20,8 +20,8 @@ bool service_exists(ITfInputProcessorProfiles* profiles) {
     ComPtr<IEnumGUID> values; check(profiles->EnumInputProcessorInfo(values.put()));
     return contains(values.get(),service_id);
 }
-bool category_exists(ITfCategoryMgr* manager) {
-    ComPtr<IEnumGUID> values; check(manager->EnumItemsInCategory(GUID_TFCAT_TIP_KEYBOARD,values.put()));
+bool category_exists(ITfCategoryMgr* manager,REFGUID category) {
+    ComPtr<IEnumGUID> values; check(manager->EnumItemsInCategory(category,values.put()));
     return contains(values.get(),service_id);
 }
 struct Value { bool exists=false; DWORD type=0; std::vector<BYTE> bytes; };
@@ -72,7 +72,8 @@ HRESULT remove_registration() {
         ComPtr<ITfInputProcessorProfiles> profiles; ComPtr<ITfCategoryMgr> categories;
         check(CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_ITfInputProcessorProfiles,reinterpret_cast<void**>(profiles.put())));
         check(CoCreateInstance(CLSID_TF_CategoryMgr,nullptr,CLSCTX_INPROC_SERVER,IID_ITfCategoryMgr,reinterpret_cast<void**>(categories.put())));
-        if(category_exists(categories.get())) check(categories->UnregisterCategory(service_id,GUID_TFCAT_TIP_KEYBOARD,service_id));
+        for(const auto& category:service_categories)
+            if(category_exists(categories.get(),category)) check(categories->UnregisterCategory(service_id,category,service_id));
         if(service_exists(profiles.get())) check(profiles->Unregister(service_id));
         const auto error=RegDeleteTreeW(HKEY_LOCAL_MACHINE,clsid_path);
         if(error!=ERROR_SUCCESS && error!=ERROR_FILE_NOT_FOUND) check(HRESULT_FROM_WIN32(error));
@@ -125,7 +126,8 @@ extern "C" HRESULT __stdcall DllRegisterServer() {
     if(FAILED(initialized) && initialized!=RPC_E_CHANGED_MODE) return initialized;
     HRESULT result=E_FAIL;
     ComPtr<ITfInputProcessorProfiles> profiles; ComPtr<ITfCategoryMgr> categories;
-    bool added_service=false,added_profile=false,added_category=false,icon_changed=false;
+    bool added_service=false,added_profile=false,icon_changed=false;
+    std::vector<GUID> added_categories;
     std::wstring icon_key; Value icon_file,icon_index;
     try {
         RegistryChange registry; const auto path=module_path();
@@ -154,7 +156,8 @@ extern "C" HRESULT __stdcall DllRegisterServer() {
             icon_changed=updated!=HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
             check(updated);
         }
-        if(!category_exists(categories.get())) { check(categories->RegisterCategory(service_id,GUID_TFCAT_TIP_KEYBOARD,service_id)); added_category=true; }
+        for(const auto& category:service_categories)
+            if(!category_exists(categories.get(),category)) { check(categories->RegisterCategory(service_id,category,service_id)); added_categories.push_back(category); }
         // Keep existing profiles and every user's enabled state. During an
         // upgrade the old COM path remains until all metadata is ready. Old
         // version folders are retained for modules that apps still have loaded.
@@ -163,7 +166,7 @@ extern "C" HRESULT __stdcall DllRegisterServer() {
     } catch(const Failure& error) { result=error.value; } catch(...) { result=E_FAIL; }
     if(FAILED(result)) {
         if(icon_changed) { restore_value(icon_key,L"IconFile",icon_file); restore_value(icon_key,L"IconIndex",icon_index); }
-        if(added_category && categories) categories->UnregisterCategory(service_id,GUID_TFCAT_TIP_KEYBOARD,service_id);
+        for(const auto& category:added_categories) categories->UnregisterCategory(service_id,category,service_id);
         if(added_profile && profiles) profiles->RemoveLanguageProfile(service_id,language,profile_id);
         if(added_service && profiles) profiles->Unregister(service_id);
     }

@@ -171,8 +171,14 @@ bool complete_registration() {
     BSTR description=nullptr; const auto found=profiles->GetLanguageProfileDescription(service_id,language,profile_id,&description);
     const bool present=found==S_OK && description; SysFreeString(description); if(!present) return false;
     ComPtr<ITfCategoryMgr> categories; check(CoCreateInstance(CLSID_TF_CategoryMgr,nullptr,CLSCTX_INPROC_SERVER,IID_ITfCategoryMgr,reinterpret_cast<void**>(categories.put())),"TSF categories unavailable");
-    ComPtr<IEnumGUID> values; check(categories->EnumItemsInCategory(GUID_TFCAT_TIP_KEYBOARD,values.put()),"TSF keyboard category unavailable");
-    GUID id{}; ULONG count=0; while(values->Next(1,&id,&count)==S_OK && count==1) if(id==service_id) return true; return false;
+    // An older version registered fewer categories; an upgrade then registers again to add them.
+    for(const auto& category:service_categories) {
+        ComPtr<IEnumGUID> values; check(categories->EnumItemsInCategory(category,values.put()),"TSF keyboard category unavailable");
+        bool listed=false; GUID id{}; ULONG count=0;
+        while(!listed && values->Next(1,&id,&count)==S_OK && count==1) listed=id==service_id;
+        if(!listed) return false;
+    }
+    return true;
 }
 // Windows' own 32-bit regsvr32 loads the 32-bit keyboard to register it; a 64-bit
 // process cannot load a 32-bit DLL.
