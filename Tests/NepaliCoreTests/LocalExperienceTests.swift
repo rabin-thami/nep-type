@@ -21,7 +21,7 @@ final class LocalExperienceTests: XCTestCase {
         store.remember("ghar", value: "not offered", candidates: offered)
         XCTAssertEqual(store.spellings, ["pani": alternative])
         composer.setPreferredSpellings(store.spellings)
-        XCTAssertEqual(composer.orderedCandidates(composer.engine.candidates(for: "pani"), for: "pani").first, alternative)
+        XCTAssertEqual(composer.suggestions(at: 1)?.choices.first, alternative)
         XCTAssertTrue(store.saveDraft(composer.state))
         var restored = Composer()
         XCTAssertTrue(LocalExperience(defaults: defaults, directory: directory).restore(into: &restored))
@@ -40,6 +40,25 @@ final class LocalExperienceTests: XCTestCase {
         XCTAssertTrue(store.clearDraft())
         XCTAssertNil(store.loadDraft())
     }
+    func testADraftKeepsAChoiceTheEngineNoLongerOffers() throws {
+        // A word update can take a spelling away after it was chosen.
+        let suite = "neptype.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
+        let store = LocalExperience(defaults: defaults, directory: directory)
+        var composer = Composer()
+        composer.setSource("haina ghar")
+        let removed = "हैनँ"
+        XCTAssertFalse(composer.engine.candidates(for: "haina").contains(removed))
+        var saved = composer.state
+        saved.overrides = [0: removed]
+        XCTAssertTrue(store.saveDraft(saved))
+        var restored = Composer()
+        XCTAssertTrue(LocalExperience(defaults: defaults, directory: directory).restore(into: &restored))
+        XCTAssertEqual(restored.output, "\(removed) घर")
+        XCTAssertEqual(restored.state.source, "haina ghar")
+    }
     func testSpellingsSavedByAnEarlierVersionKeepTheirPlace() {
         let suite = "neptype.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -55,7 +74,7 @@ final class LocalExperienceTests: XCTestCase {
         composer.setPreferredSpellings(["pani":"पानी", "office":"not an offered candidate"])
         composer.setSource("pani https://pani.com `pani` office")
         let originalOutput = composer.output
-        XCTAssertEqual(composer.orderedCandidates(composer.engine.candidates(for: "pani"), for: "pani").first, "पानी")
+        XCTAssertEqual(composer.suggestions(at: 1)?.choices.first, "पानी")
         XCTAssertTrue(composer.output.contains("https://pani.com `pani` office"))
         let token = composer.engine.tokens(in: composer.state.source).first!
         composer.choose("pani", for: token)

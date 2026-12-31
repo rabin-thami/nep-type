@@ -898,7 +898,7 @@ private:
         std::u16string before, after; std::size_t selected = 0;
         if (!state->host.beside(cookie, before, after, selected) || selected > OwnedRange::kLongest) return false;
         const int mode = voice_.mode();
-        const bool digits = nepali_digits_for(mode, load_nepali_digits(), [this](int which) {
+        const bool digits = nepali_digits_for(mode, load_nepali_digits(mode), [this](int which) {
             if (!digit_defaults_) throw std::runtime_error("Nepali digits default unavailable");
             return (*digit_defaults_)(which);
         });
@@ -1020,7 +1020,6 @@ private:
         voice_state_.reset(); voice_caret_.reset(); release_since_ = 0;
         if (notify_) KillTimer(notify_, kVoiceTimer);
     }
-    // "Nepali digits (१२३)": in All Nepali the saved choice, else the engine's default; 0-9 elsewhere.
     static constexpr UINT kLookupReady = WM_APP + 0x4e;
     static constexpr UINT_PTR kLayoutTimer = 0x4e;
     int layout_tries_ = 0;
@@ -1151,7 +1150,7 @@ private:
         DestroyWindow(window);
     }
     void load_digits() {
-        nepali_digits_ = nepali_digits_for(mode_, load_nepali_digits(), [this](int mode) {
+        nepali_digits_ = nepali_digits_for(mode_, load_nepali_digits(mode_), [this](int mode) {
             if (!digit_defaults_) throw std::runtime_error("Nepali digits default unavailable");
             return (*digit_defaults_)(mode);
         });
@@ -1203,7 +1202,7 @@ private:
     // Whether a number starting at the caret must stay 0-9 because of the text before it.
     // Reads only; nothing read here is stored or sent.
     bool literal_number(State& state, TfEditCookie cookie) {
-        if (mode_ != kAllNepali) return false;
+        if (mode_ == kEnglish) return false;
         try {
             // Inline code is decided by the backticks on the caret's line, so read back to the
             // start of the line. When even this much text does not reach it, the line could be
